@@ -605,10 +605,14 @@ def main() -> None:
             assignees=assignees or [],
         ),
     )
-    update_issue(
-        issue_number,
-        status=INITIAL_STATUS,
-    )
+
+    # Revert to backlog
+    if INITIAL_STATUS:
+        print(f"INFO: Changing status to {INITIAL_STATUS}")
+        update_issue(
+            issue_number,
+            status=INITIAL_STATUS,
+        )
 
 
 #  RUNNING THE SCRIPT
