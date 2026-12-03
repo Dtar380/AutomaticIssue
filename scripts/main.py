@@ -57,45 +57,78 @@ EVENT_PATH = os.environ.get(
     "GITHUB_EVENT_PATH", None
 )  # Path to GitHub event payload
 
+_raw_status = os.environ.get(
+    "INITIAL_STATUS", "Backlog"
+).strip()  # Initial status of valid issues
+INITIAL_STATUS = (
+    f"{_raw_status[0].upper()}{_raw_status[1:].lower()}" if _raw_status else ""
+)
+
+
 # HEADERS FOR API REQUESTS
 HEADERS = {
     "Accept": "application/vnd.github+json",
     "Authorization": f"Bearer {API_TOKEN}",
     "Content-Type": "application/json",
-    "X-GitHub-Api-Version": "2022-11-28",
+    "X-GitHub-Api-Version": "2026-03-10",
 }
 
 
 #  FUNCTIONS
 #  GITHUB API POST INTERACTIONS
-def close_issue(issue_number: int) -> None:
+def update_issue(
+    issue_number: int,
+    *,
+    state: str | None = None,
+    state_reason: str | None = None,
+    status: str | None = None,
+    duplicate_issue_id: int | None = None,
+) -> None:
     """
-    Closes a GitHub issue by a given issue number.
+    Updates a GitHub issue to a given state and status
 
-    :param issue_number: Number of the issue to be closed.
+    :param issue_number: Number of the issue to be commented on.
     :type issue_number: int
+    :param state: New state of the issue.
+    :type state: str | None
+    :param state_reason: Reason for said state.
+    :type state_reason: str | None
+    :param status: Status of the issue.
+    :type status: str | None
+    :param duplicate_issue_id: Required if status is set to `Duplicate`.
+    :type duplicate_issue_id: int | None
     """
 
-    # Prepare the payload to close the issue
-    payload = json.dumps({"state": "closed"})
+    # Prepare the payload for the update
+    payload: dict[str, Any] = {}
+    if state is not None:
+        payload["state"] = state
+    if state_reason is not None:
+        payload["state_reason"] = state_reason
+    if status is not None:
+        payload["status"] = status
+    if duplicate_issue_id is not None:
+        payload["duplicate_issue_id"] = duplicate_issue_id
+    if not payload:
+        return
 
-    # Make the PATCH request to close the issue
+    # Make a PATCH reqiest to change the state and status (+ requireds for said status)
     try:
         response = requests.patch(
             f"{API}repos/{REPO}/issues/{issue_number}",
             headers=HEADERS,
-            data=payload,
+            data=json.dumps(payload),
             timeout=10,
         )
         if not response.ok:
             print(
-                f"ERROR: Failed to close issue #{issue_number} "
+                f"ERROR: Failed to update issue #{issue_number} "
                 f"(HTTP {response.status_code}): {response.text}"
             )
     except requests.exceptions.Timeout:
-        print("ERROR: Request timed out while trying to close the issue.")
+        print("ERROR: Request timed out while trying to update the issue.")
     except requests.exceptions.RequestException as e:
-        print(f"ERROR: An error occurred while trying to close the issue: {e}")
+        print(f"ERROR: An error occurred while trying to update the issue: {e}")
     except Exception as e:
         print(f"ERROR: An unexpected error occurred: {e}")
 
@@ -197,7 +230,7 @@ def check_template(issue: dict[str, Any]) -> bool:
         return False
 
 
-def normalize(issue_body: str | None) -> str:
+def _normalize(issue_body: str | None) -> str:
     """
     Normalizes the issue body text for similarity comparison.
 
@@ -300,8 +333,8 @@ def check_duplicate(
             continue  # Skip if below minimum title similarity
 
         body_score = fuzz.partial_ratio(
-            normalize(issue.get("body")),
-            normalize(result.get("body")),
+            _normalize(issue.get("body")),
+            _normalize(result.get("body")),
         )  # Get body similarity score
 
         # Calculate overall similarity score
@@ -322,7 +355,7 @@ def check_duplicate(
 
 
 # ASSIGNEE MANAGEMENT
-def get_contributors() -> list[str]:
+def _get_contributors() -> list[str]:
     """
     Fetches the list of contributors for the repository.
 
@@ -369,7 +402,7 @@ def check_assignees(issue_number: int, k: int) -> list[str]:
     """
 
     # Fetch the list of contributors
-    contributors = get_contributors()
+    contributors = _get_contributors()
     if not contributors:
         return []
 
@@ -457,6 +490,23 @@ def get_issue_details(event_path: str) -> dict[str, Any]:
     return event_data["issue"]
 
 
+#  GET DUPLICATE ID
+def _get_duplicate_issue_id(duplicates: dict[str, list[Any]]) -> int | None:
+    candidates = duplicates["open_duplicates"] or duplicates["closed_duplicates"]
+    if not candidates:
+        return None
+    earliest = min(
+        candidates,
+        key=lambda item: (
+            item.get("number") or float("inf"),
+            item.get("created_at") or "",
+            item.get("id") or float("inf"),
+        ),
+    )
+    dup_id = earliest.get("id")
+    return int(dup_id) if dup_id is not None else None
+
+
 def main() -> None:
     """
     Main function to automate GitHub issue management.
@@ -496,23 +546,46 @@ def main() -> None:
                 USER_TEMPLATES_DIR or DEFAULT_TEMPLATES_DIR, "invalid_template"
             ),
         )
-        close_issue(issue_number)
+        update_issue(
+            issue_number,
+            state="closed",
+            state_reason="not_planned",
+            status="not_planned",
+        )
         return
 
     # Check for duplicate issues based on title similarity
     duplicates = check_duplicate(issue, threshold=DUPLICATE_THRESHOLD)
-    if duplicates["open_duplicates"] or duplicates["closed_duplicates"]:
+    open_duplicates = duplicates.get("open_duplicates")
+    closed_duplicates = duplicates.get("closed_duplicates")
+    if open_duplicates or closed_duplicates:
         print("INFO: Duplicate issues found.")
         comment_issue(
             issue_number,
             render_template(
                 USER_TEMPLATES_DIR or DEFAULT_TEMPLATES_DIR,
                 "duplicated",
-                open_duplicates=duplicates["open_duplicates"],
-                closed_duplicates=duplicates["closed_duplicates"],
+                open_duplicates=open_duplicates,
+                closed_duplicates=closed_duplicates,
             ),
         )
-        close_issue(issue_number)
+        dup_id = _get_duplicate_issue_id(duplicates)
+        if dup_id is not None:
+            update_issue(
+                issue_number,
+                state="closed",
+                state_reason="duplicate",
+                status="Duplicate",
+                duplicate_issue_id=dup_id
+            )
+        else:
+            print("WARN: Duplicate matched, but no duplicate_issue_id found; closing as not_planned.")
+            update_issue(
+                issue_number,
+                state="closed",
+                state_reason="not_planned",
+                status="not_planned",
+            )
         return
 
     # Assign the issue to available contributors
@@ -531,6 +604,10 @@ def main() -> None:
             "passed",
             assignees=assignees or [],
         ),
+    )
+    update_issue(
+        issue_number,
+        status=INITIAL_STATUS,
     )
 
 
