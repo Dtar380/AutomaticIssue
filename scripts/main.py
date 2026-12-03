@@ -101,13 +101,13 @@ def update_issue(
 
     # Prepare the payload for the update
     payload: dict[str, Any] = {}
-    if state is not None:
+    if state:
         payload["state"] = state
-    if state_reason is not None:
+    if state_reason:
         payload["state_reason"] = state_reason
-    if status is not None:
+    if status:
         payload["status"] = status
-    if duplicate_issue_id is not None:
+    if duplicate_issue_id:
         payload["duplicate_issue_id"] = duplicate_issue_id
     if not payload:
         return
