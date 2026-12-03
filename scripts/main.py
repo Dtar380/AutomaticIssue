@@ -43,22 +43,22 @@ API_TOKEN = os.environ.get("GITHUB_TOKEN", None)  # GitHub API token
 REPO = os.environ.get("GITHUB_REPOSITORY", None)  # Repository name
 
 DUPLICATE_THRESHOLD = int(
-    os.environ.get("DUPLICATE_THRESHOLD", 80)
+    os.environ.get("DUPLICATE_THRESHOLD") or 80
 )  # Similarity threshold
 
 USER_TEMPLATES_DIR = os.environ.get(
     "TEMPLATES_DIR", None
 )  # User-defined templates directory
 DEFAULT_TEMPLATES_DIR = os.path.join(
-    os.environ.get("GITHUB_ACTION_PATH", ""), "templates"
+    str(os.environ.get("GITHUB_ACTION_PATH") or ""), "templates"
 )  # Default templates directory
 
 EVENT_PATH = os.environ.get(
     "GITHUB_EVENT_PATH", None
 )  # Path to GitHub event payload
 
-_raw_status = os.environ.get(
-    "INITIAL_STATUS", "Backlog"
+_raw_status = str(
+    os.environ.get("INITIAL_STATUS") or "Backlog"
 ).strip()  # Initial status of valid issues
 INITIAL_STATUS = (
     f"{_raw_status[0].upper()}{_raw_status[1:].lower()}" if _raw_status else ""
