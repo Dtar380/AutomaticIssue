@@ -31,7 +31,6 @@ import requests  # type: ignore
 from rapidfuzz import fuzz
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-
 #################################################
 #  CODE
 #################################################
@@ -62,6 +61,7 @@ EVENT_PATH = os.environ.get(
 HEADERS = {
     "Accept": "application/vnd.github+json",
     "Authorization": f"Bearer {API_TOKEN}",
+    "Content-Type": "application/json",
     "X-GitHub-Api-Version": "2022-11-28",
 }
 
@@ -81,12 +81,17 @@ def close_issue(issue_number: int) -> None:
 
     # Make the PATCH request to close the issue
     try:
-        requests.patch(
+        response = requests.patch(
             f"{API}repos/{REPO}/issues/{issue_number}",
             headers=HEADERS,
             data=payload,
             timeout=10,
         )
+        if not response.ok:
+            print(
+                f"ERROR: Failed to close issue #{issue_number} "
+                f"(HTTP {response.status_code}): {response.text}"
+            )
     except requests.exceptions.Timeout:
         print("ERROR: Request timed out while trying to close the issue.")
     except requests.exceptions.RequestException as e:
@@ -110,12 +115,17 @@ def comment_issue(issue_number: int, comment: str) -> None:
 
     # Make the POST request to add the comment
     try:
-        requests.post(
+        response = requests.post(
             f"{API}repos/{REPO}/issues/{issue_number}/comments",
             headers=HEADERS,
             data=payload,
             timeout=10,
         )
+        if not response.ok:
+            print(
+                f"ERROR: Failed to comment on issue #{issue_number} "
+                f"(HTTP {response.status_code}): {response.text}"
+            )
     except requests.exceptions.Timeout:
         print("ERROR: Request timed out while trying to comment on the issue.")
     except requests.exceptions.RequestException as e:
@@ -141,12 +151,17 @@ def add_assignees(issue_number: int, assignees: list[str]) -> None:
 
     # Make the POST request to add the assignees
     try:
-        requests.post(
+        response = requests.post(
             f"{API}repos/{REPO}/issues/{issue_number}/assignees",
             headers=HEADERS,
             data=payload,
             timeout=10,
         )
+        if not response.ok:
+            print(
+                f"ERROR: Failed to assign issue #{issue_number} "
+                f"(HTTP {response.status_code}): {response.text}"
+            )
     except requests.exceptions.Timeout:
         print(
             "ERROR: Request timed out while trying to add assignees to the issue."
@@ -172,7 +187,9 @@ def check_template(issue: dict[str, Any]) -> bool:
 
     # Check for template markers in the issue body or presence of labels
     try:
-        if "<!-- TEMPLATE" not in issue["body"] and not issue["labels"]:
+        body = issue.get("body") or ""
+        labels = issue.get("labels") or []
+        if "<!-- TEMPLATE" not in body and not labels:
             return False
         return True
     except Exception as e:
@@ -180,15 +197,18 @@ def check_template(issue: dict[str, Any]) -> bool:
         return False
 
 
-def normalize(issue_body: str) -> str:
+def normalize(issue_body: str | None) -> str:
     """
     Normalizes the issue body text for similarity comparison.
 
     :param issue_body: GitHub issue body text.
-    :type issue_body: str
+    :type issue_body: str | None
     :return: Normalized issue body text.
     :rtype: str
     """
+
+    if not issue_body:
+        return ""
 
     # Remove markdown, code blocks, URLs, and non-alphanumeric characters
     lines = []
@@ -280,8 +300,8 @@ def check_duplicate(
             continue  # Skip if below minimum title similarity
 
         body_score = fuzz.partial_ratio(
-            normalize(issue.get("body", "")),
-            normalize(result.get("body", "")),
+            normalize(issue.get("body")),
+            normalize(result.get("body")),
         )  # Get body similarity score
 
         # Calculate overall similarity score
@@ -319,7 +339,9 @@ def get_contributors() -> list[str]:
         )
         response.raise_for_status()
         return [
-            collaborator.get("login", "") for collaborator in response.json()
+            collaborator.get("login", "")
+            for collaborator in response.json()
+            if collaborator.get("login")
         ]
     except requests.exceptions.Timeout:
         print("ERROR: Request timed out while trying to fetch contributors.")
@@ -351,11 +373,11 @@ def check_assignees(issue_number: int, k: int) -> list[str]:
     if not contributors:
         return []
 
-    # Check which contributors are already assigned to the issue
+    # Check which contributors are assignable to the issue
     assignees: list[str] = []
     for contributor in contributors:
 
-        # Make the GET request to check if the contributor is an assignable
+        # Make the GET request to check if the contributor is assignable
         try:
             response = requests.get(
                 f"{API}repos/{REPO}/issues/{issue_number}/assignees/{contributor}",
@@ -449,13 +471,13 @@ def main() -> None:
     """
 
     # Validate essential environment variables
-    if API_TOKEN is None:
+    if not API_TOKEN:
         raise ValueError("ERROR: Missing GITHUB_TOKEN environment variable.")
-    if REPO is None:
+    if not REPO:
         raise ValueError(
             "ERROR: Missing GITHUB_REPOSITORY environment variable."
         )
-    if EVENT_PATH is None:
+    if not EVENT_PATH:
         raise ValueError(
             "ERROR: Missing GITHUB_EVENT_PATH environment variable."
         )
@@ -463,6 +485,7 @@ def main() -> None:
     # Retrieve issue details from the GitHub event payload
     issue = get_issue_details(EVENT_PATH)
     issue_number = issue.get("number", 0)
+    print(f"INFO: Processing issue #{issue_number} in {REPO}...")
 
     # Check if the issue follows a predefined template
     if not check_template(issue):
