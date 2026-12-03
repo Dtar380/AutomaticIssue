@@ -550,7 +550,7 @@ def main() -> None:
             issue_number,
             state="closed",
             state_reason="not_planned",
-            status="not_planned",
+            status="Not planned",
         )
         return
 
