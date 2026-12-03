@@ -16,7 +16,7 @@
 - **Checks if the issue is repeated or a duplicate**
 - **Auto assigns any online collaborators**
 
-## :: **How to use**
+## :wrench: **How to use**
 
 ### Inputs
 | Name | Description | Required | Default |
@@ -31,21 +31,26 @@
 name: Automate Issues
 
 on:
-    issues:
-        types: [opened]
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
 
 jobs:
-    automate:
-        runs-on: ubuntu-latest
-        steps:
-            - name: Check out repository
-              uses: actions/checkout@v5
+  test-issue-automation:
+    runs-on: ubuntu-latest
 
-            - name: Issue Automation
-              uses: dtar380/AutomaticIssue@v1.0.0
-              with:
-                token: ${{ secrets.GITHUB_TOKEN }}
-                repo: ${{ github.repository }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Automate Issues
+        uses: ./
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          repo: ${{ github.repository }}
+
 ```
 
 > [!WARNING]
