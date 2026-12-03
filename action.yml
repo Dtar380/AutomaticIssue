@@ -1,7 +1,10 @@
 name: Issue Automation
 description: Validate issue templates, detect duplicates and auto-assign issues.
 author: Dtar380
-
+branding:
+  icon: help-circle
+  color: purple
+  
 inputs:
   token:
     description: "GitHub token with repo scope"
