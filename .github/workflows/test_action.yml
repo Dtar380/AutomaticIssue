@@ -15,5 +15,5 @@ jobs:
       - name: Test Issue Automation Action
         uses: ./
         with:
-          token: ${{ secrets.GH_TOKEN }}
+          token: ${{ secrets.GITHUB_TOKEN }}
           repo: ${{ github.repository }}
