@@ -45,8 +45,8 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@v5
 
-      - name: Automate Issues
-        uses: ./
+      - name: Issue Automation
+        uses: Dtar380/AutomaticIssue@v3.0.1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           repo: ${{ github.repository }}
